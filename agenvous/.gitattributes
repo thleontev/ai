@@ -1,0 +1,4 @@
+# Agenvous is built and served identically on Linux and Windows.
+# Keep LF in the working tree so embedded guide/asset bytes and byte budgets
+# do not depend on the checkout platform (core.autocrlf).
+* text=auto eol=lf
