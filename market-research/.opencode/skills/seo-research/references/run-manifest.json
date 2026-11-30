@@ -1,0 +1,31 @@
+{
+  "schema": "seo-research-v1",
+  "run_id": null,
+  "site_url": null,
+  "started_at": null,
+  "target_regions": [],
+  "sources": {
+    "wordstat": {
+      "status": "NOT_CHECKED"
+    },
+    "search_api": {
+      "status": "NOT_CHECKED"
+    },
+    "public_web": {
+      "status": "NOT_CHECKED"
+    }
+  },
+  "budget": {
+    "approved_rub": null,
+    "wordstat_max": 12,
+    "search_queries_max": 10,
+    "public_pages_max": 20,
+    "actual_wordstat": 0,
+    "actual_search_queries": 0,
+    "actual_public_pages": 0
+  },
+  "queries": [],
+  "evidence": [],
+  "status": "HOLD",
+  "limitations": []
+}

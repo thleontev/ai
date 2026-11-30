@@ -25,3 +25,6 @@ pdf-check/
 # OS and editor files
 .DS_Store
 Thumbs.db
+
+# Local SEO research and evidence
+seo-research-runs/

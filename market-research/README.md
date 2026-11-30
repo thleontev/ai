@@ -8,6 +8,7 @@
 
 | Компонент | Назначение | Доступ и данные |
 | --- | --- | --- |
+| `seo-research` Skill | Региональное SEO: спрос, выдача, конкуренты, семантика и рекомендации. | Только Yandex MCP; SQLite/PDF опциональны. |
 | `product-research` Skill | Ведёт исследование: preflight, география, источники, evidence levels, отчёт и quality gate. | Работает с подключёнными MCP; пользовательские отчёты остаются локальными. |
 | `mcp/yandex-analytics` | Wordstat и Yandex Cloud Search API v2. | Нужны Yandex Cloud API key, Folder ID, роли и активный биллинг для Search API. |
 | `mcp/avito-analytics` | Аналитика спроса Авито через авторизованную сессию системного браузера. | Нужен аккаунт с доступом к разделу аналитики; cookies и ответы хранятся только локально. |
@@ -67,3 +68,7 @@ product-research/
 ├── scripts/                   # проверка и упаковка Skill
 └── .github/workflows/ci.yml
 ```
+
+## Региональное SEO (отдельный Skill)
+
+Для SEO достаточно `npm ci --prefix mcp/yandex-analytics` и `npm run check --prefix mcp/yandex-analytics`. Используйте только блок yandex-analytics из примера конфигурации; скопируйте `.opencode/skills/seo-research/` в рабочий проект. Авито не нужен, исходный product-research сохраняется. Запустите скил с URL сайта, продуктом и регионом, согласуйте бюджет платного поиска. [Методология](.opencode/skills/seo-research/SKILL.md), [приёмочный сценарий](.opencode/skills/seo-research/references/smoke-test.md). Отчёты и evidence храните в локальном `seo-research-runs/` (не в product-research research/). PDF и SQLite необязательны. Не добавляйте ключи в Git.

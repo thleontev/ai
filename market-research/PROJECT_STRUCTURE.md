@@ -49,3 +49,7 @@ data/raw/
 ```
 
 Если база нужна в репозитории как пример структуры, добавьте вместо неё пустой файл `data/.gitkeep`, а не реальные данные или учётные данные.
+
+## Отдельный SEO workflow
+
+`.opencode/skills/seo-research/SKILL.md` и references — самостоятельный скил. Результаты размещаются в игнорируемом `seo-research-runs/<site-slug>/<run-id>/` (паспорт, report.md, evidence); не смешиваются с проверками формата product-research. PDF/SQLite необязательны.
