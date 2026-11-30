@@ -8,7 +8,9 @@
         "WORDSTAT_API_KEY": "{env:WORDSTAT_API_KEY}",
         "WORDSTAT_FOLDER_ID": "{env:WORDSTAT_FOLDER_ID}",
         "SEARCH_API_KEY": "{env:SEARCH_API_KEY}",
-        "SEARCH_FOLDER_ID": "{env:SEARCH_FOLDER_ID}"
+        "SEARCH_FOLDER_ID": "{env:SEARCH_FOLDER_ID}",
+        "WEBMASTER_OAUTH_TOKEN": "{env:WEBMASTER_OAUTH_TOKEN}",
+        "WEBMASTER_HOST_ID": "{env:WEBMASTER_HOST_ID}"
       },
       "enabled": true,
       "timeout": 60000

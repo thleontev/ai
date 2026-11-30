@@ -100,3 +100,11 @@ npm run check
 - Квота: ~10 запросов/сек; синхронных 10 000/час, отложенных 35 000/час.
 
 Подробности внутреннего устройства — в [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Webmaster API — собственный сайт (read-only)
+
+Используется тот же MCP, но отдельный OAuth-токен, не Cloud API key. Зарегистрируйте приложение по [официальной инструкции](https://yandex.ru/dev/webmaster/doc/ru/tasks/how-to-get-oauth). Для чтения используйте минимальный доступ webmaster:hostinfo; права на подтверждение не нужны этому клиенту. Сайт должен быть добавлен и подтверждён в Вебмастере. Локально задайте WEBMASTER_OAUTH_TOKEN и WEBMASTER_HOST_ID (точный host_id из списка сайтов; пример https:example.org:443). Значения не публикуйте; конфиг ограничивает текущий MCP одним сайтом, для другого сайта меняйте переменную и перезапускайте сервер. Это ограничение клиента, не OAuth-сфера токена.
+
+Инструменты webmaster_status, webmaster_summary, webmaster_diagnostics, webmaster_indexing_history, webmaster_in_search_history, webmaster_query_analytics (QUERY или URL, до 50 строк, offset/next_offset, region_ids, device_type_indicator; WEB_LOCATION). Последний — [мониторинг за две недели](https://yandex.ru/dev/webmaster/doc/ru/reference/host-query-analytics), не расширенная выгрузка query×URL. Истории без дат используют текущий день API. Пустые/неполные данные не равны нулю. Никаких записывающих операций, произвольных URL или перенаправлений. HTTP 429 блокирует последующие запросы до перезапуска; не перезапускайте для обхода квот. Токен не выводится.
+
+Проверки: npm run check; npm test (mock без сети и ключей). Живая проверка: webmaster_status, summary, diagnostics, QUERY и URL по нужным регионам; результаты сохраняйте локально. Документация: https://yandex.ru/dev/webmaster/doc/ru/concepts/getting-started .

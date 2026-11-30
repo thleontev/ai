@@ -13,6 +13,9 @@
     },
     "public_web": {
       "status": "NOT_CHECKED"
+    },
+    "webmaster": {
+      "status": "NOT_CHECKED"
     }
   },
   "budget": {
@@ -22,10 +25,14 @@
     "public_pages_max": 20,
     "actual_wordstat": 0,
     "actual_search_queries": 0,
-    "actual_public_pages": 0
+    "actual_public_pages": 0,
+    "webmaster_analytics_pages_max": 12,
+    "actual_webmaster_analytics_pages": 0
   },
   "queries": [],
   "evidence": [],
   "status": "HOLD",
-  "limitations": []
+  "limitations": [],
+  "cycle_status": "BASELINE_PENDING",
+  "change_log": []
 }

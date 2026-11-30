@@ -72,3 +72,5 @@ product-research/
 ## Региональное SEO (отдельный Skill)
 
 Для SEO достаточно `npm ci --prefix mcp/yandex-analytics` и `npm run check --prefix mcp/yandex-analytics`. Используйте только блок yandex-analytics из примера конфигурации; скопируйте `.opencode/skills/seo-research/` в рабочий проект. Авито не нужен, исходный product-research сохраняется. Запустите скил с URL сайта, продуктом и регионом, согласуйте бюджет платного поиска. [Методология](.opencode/skills/seo-research/SKILL.md), [приёмочный сценарий](.opencode/skills/seo-research/references/smoke-test.md). Отчёты и evidence храните в локальном `seo-research-runs/` (не в product-research research/). PDF и SQLite необязательны. Не добавляйте ключи в Git.
+
+SEO-цикл: Wordstat (спрос) → Search (конкуренты) → согласованные изменения сайта → Webmaster (baseline и контроль) → следующий тест. Webmaster опционален для исследования чужого рынка, необходим для измеренного цикла собственного сайта. Настройка OAuth и host ID — [документация MCP](mcp/yandex-analytics/README.md). Скил универсален, сайт/регионы задаются на входе; никакой привязки к конкретному проекту.

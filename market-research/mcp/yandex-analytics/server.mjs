@@ -1,6 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { createWebmasterClient } from "./webmaster.mjs";
+
+const webmaster = createWebmasterClient({ token: process.env.WEBMASTER_OAUTH_TOKEN, hostId: process.env.WEBMASTER_HOST_ID });
 
 const API_BASE = environmentValue(
   "WORDSTAT_API_BASE",
@@ -539,6 +542,26 @@ const regionsSchema = z
   .describe("Region IDs (as returned by regions_tree). Empty = all regions.");
 
 function registerTools(server) {
+  for (const [name, description, method] of [
+    ["webmaster_status", "Verify the locally configured site and OAuth access; no other account sites returned.", webmaster.status],
+    ["webmaster_summary", "Read site summary.", webmaster.summary],
+    ["webmaster_diagnostics", "Read site diagnostics.", webmaster.diagnostics],
+    ["webmaster_indexing_history", "Read indexing history (API default current day).", webmaster.indexingHistory],
+    ["webmaster_in_search_history", "Read pages in search history (API default current day).", webmaster.inSearchHistory],
+  ]) {
+    server.registerTool(name, {description, inputSchema: {}}, () => runTool(method));
+  }
+  server.registerTool("webmaster_query_analytics", {
+    description: "Read daily query OR URL statistics for the last two weeks, organic web results, one bounded page. Specify region IDs for regional results. Empty region_ids means all regions. Not a query-by-URL cross-tab.",
+    inputSchema: {
+      text_indicator: z.enum(["QUERY","URL"]).default("QUERY"),
+      region_ids: z.array(z.number().int().positive()).max(20).default([]),
+      device_type_indicator: z.enum(["ALL","DESKTOP","MOBILE_AND_TABLET","MOBILE","TABLET"]).default("ALL"),
+      offset: z.number().int().min(0).max(2147483647).default(0),
+      limit: z.number().int().min(1).max(50).default(20)
+    }
+  }, input => runTool(() => webmaster.analytics(input)));
+
   server.registerTool(
     "top_requests",
     {
