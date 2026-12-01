@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<yandexsearch version="1.0">
+  <request>
+    <query>no such query</query>
+    <page>0</page>
+  </request>
+  <response>
+    <error code="15">No documents found</error>
+  </response>
+</yandexsearch>

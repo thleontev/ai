@@ -1,0 +1,44 @@
+# Dependencies and generated runtime state
+**/node_modules/
+.playwright-mcp/
+tmp/
+*.log
+
+# Credentials, browser profiles and raw source responses
+.env
+.env.*
+!.env.example
+opencode.json
+opencode.jsonc
+.opencode/*.json
+.opencode/*.jsonc
+data/
+**/data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+
+# Local research runs and generated deliverables
+research/
+reports/
+temp/
+*.tmp
+*.zip
+*.pdf
+pdf-check/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+
+# Local SEO research and evidence
+seo-research-runs/

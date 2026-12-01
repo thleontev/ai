@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<yandexsearch version="1.0">
+  <request>
+    <query>bad query</query>
+    <page>0</page>
+  </request>
+  <response>
+    <error code="2">Invalid request parameters</error>
+  </response>
+</yandexsearch>

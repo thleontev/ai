@@ -1,0 +1,19 @@
+{
+  "problems": {
+    "THREATS": {
+      "severity": "FATAL",
+      "state": "ABSENT",
+      "last_state_update": null
+    },
+    "DNS_ERROR": {
+      "severity": "FATAL",
+      "state": "NOT_APPLICABLE",
+      "last_state_update": null
+    },
+    "DOCUMENTS_MISSING_TITLE": {
+      "severity": "POSSIBLE_PROBLEM",
+      "state": "ABSENT",
+      "last_state_update": null
+    }
+  }
+}

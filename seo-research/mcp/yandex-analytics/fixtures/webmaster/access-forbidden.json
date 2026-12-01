@@ -1,0 +1,7 @@
+{
+  "http_status": 403,
+  "body": {
+    "error_code": "ACCESS_FORBIDDEN",
+    "error_message": "Required scope: COMMON"
+  }
+}

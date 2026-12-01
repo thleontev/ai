@@ -1,0 +1,16 @@
+{
+  "name": "seo-research-storage",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "Local SQLite history, baseline and decision log for the SEO Research skill",
+  "main": "store.mjs",
+  "scripts": {
+    "check": "node --check schema.mjs && node --check db.mjs && node --check validate.mjs && node --check store.mjs && node --check cli.mjs && node --check offline-cycle.mjs",
+    "test": "node --test storage.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

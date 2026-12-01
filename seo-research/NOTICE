@@ -1,0 +1,8 @@
+SEO Research
+Contributors: the original market-research authors and SEO Research contributors.
+
+The Yandex Analytics MCP incorporates and modifies code from market-research
+by Andrey (thleontev) under the Apache License, Version 2.0.
+Source: https://github.com/thleontev/ai/tree/52e06eda28e505ff2e26fb7ac2be584257c0dfdf/market-research
+The upstream project provides the Apache-2.0 license reproduced in LICENSE.
+Dependencies installed by npm retain their own licenses and notices.
