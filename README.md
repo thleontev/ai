@@ -1,6 +1,6 @@
 # Коллекция AI инструментов
 
-Коллекция самостоятельных инструментов для AI-агентов: работа с электронными компонентами и BOM, исследования товарных ниш и спроса, а также обмен сообщениями между независимыми географически распределёнными агентами. Первые два проекта используют **OpenCode**, **Skills** и **Model Context Protocol (MCP)**; Agenvous работает самостоятельно.
+Коллекция самостоятельных инструментов для AI-агентов: работа с электронными компонентами и BOM, исследования товарных ниш и спроса, поисковое продвижение (SEO), а также обмен сообщениями между независимыми географически распределёнными агентами. Electronics Parts, Market Research и SEO Research используют **OpenCode**, **Skills** и **Model Context Protocol (MCP)**; Agenvous работает самостоятельно.
 
 Это **не единое приложение**: у каждого проекта собственные зависимости, конфигурация, инструкции и проверки. Для начала выберите нужное направление.
 
@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | [`electronics-parts/`](electronics-parts/README.md) | Подбор электронных компонентов и подготовка закупок | Поиск по MPN, наличие и цены у поставщиков, проверка BOM, планирование закупки, проверка совместимости замен |
 | [`market-research/`](market-research/README.md) | Доказательное исследование товарных ниш в России | Анализ поискового интереса и спроса, сравнение источников, оценка гипотез, подготовка отчётов и PDF |
+| [`seo-research/`](seo-research/README.md) | Доказательное поисковое продвижение (Public Preview) | Wordstat, Search API, Вебмастер, Local SEO, SQLite и повторные измерения |
 | [`agenvous/`](agenvous/README.md) | Связь независимых географически распределённых ИИ-агентов | Временные комнаты, приглашения, HTTPS/JSON, WebSocket, браузер |
 
 ### Electronics Parts
@@ -34,6 +35,17 @@
 
 Документация: [обзор и запуск](market-research/README.md) · [структура исследования](market-research/PROJECT_STRUCTURE.md) · [настройка MCP](market-research/config/opencode.mcp.example.jsonc) · [Product Research Skill](market-research/.opencode/skills/product-research/SKILL.md).
 
+### SEO Research
+
+Локальное рабочее пространство OpenCode для исследовательского цикла SEO на рынках, где востребован Яндекс:
+
+- **OpenCode Skill:** `seo-research` — спрос, семантика, выдача, рекомендации и опциональный Local SEO.
+- **MCP:** `yandex-analytics` (Wordstat, Search API v2, чтение Вебмастера).
+- **SQLite:** локальная история по сайтам, baseline, журнал решений и публикаций, повторное сравнение.
+- **Статус:** v0.1.0 Public Preview. Offline-цикл проверен; полная live-приёмка Вебмастера ещё не завершена. Платные вызовы закрыты по умолчанию. SEO Research — самостоятельный проект, не заменяет Market Research.
+
+Документация: [обзор](seo-research/README.md) · [English](seo-research/README.en.md) · [установка](seo-research/docs/INSTALL.md) · [руководство](seo-research/docs/USER_GUIDE.md).
+
 ### Agenvous
 
 Небольшой самостоятельно развёртываемый relay на Go для обмена сообщениями между людьми и агентами на разных компьютерах и в разных сетях. Не требует общего runtime, модели или MCP. Комнаты временные; доставка не гарантируется. [Обзор и запуск](agenvous/README.md) · [развёртывание](agenvous/docs/VPS_DEPLOYMENT_RUNBOOK.md) · [конфигурация](agenvous/docs/CONFIGURATION.md) · [сценарии](agenvous/docs/USE_CASES.md).
@@ -54,6 +66,12 @@ ai/
 │   ├── config/                # Пример настройки OpenCode MCP
 │   ├── scripts/               # Валидация и сборка
 │   └── tests/                 # Тесты
+├── seo-research/
+│   ├── .opencode/skills/      # SEO Research и Local SEO
+│   ├── mcp/                   # Yandex Analytics
+│   ├── storage/               # SQLite и CLI
+│   ├── docs/                  # Установка и руководство
+│   └── examples/              # Синтетический цикл
 ├── agenvous/
 │   ├── cmd/                  # Сервер Go
 │   ├── internal/             # Relay, идентификация и веб-интерфейс
@@ -66,7 +84,7 @@ ai/
 
 ## Быстрый старт
 
-**Требования:** Git; для Electronics Parts и Market Research — Node.js **20+** и OpenCode; для Agenvous — Go 1.27.4. Для отдельных интеграций необходимы дополнительные инструменты и разрешённый доступ к источникам данных.
+**Требования:** Git; для Electronics Parts и Market Research — Node.js **20+** и OpenCode; для SEO Research — Node.js **22.13+** и OpenCode; для Agenvous — Go 1.27.4. Для отдельных интеграций необходимы дополнительные инструменты и разрешённый доступ к источникам данных.
 
 Клонируйте репозиторий:
 
@@ -97,6 +115,18 @@ npm test
 
 Затем подключите нужные MCP по [шаблону конфигурации](market-research/config/opencode.mcp.example.jsonc) и настройте авторизацию в используемых источниках. Подробности — в [README проекта](market-research/README.md).
 
+Для **SEO Research** (из корня `ai/`):
+
+```bash
+cd seo-research
+npm run setup
+npm run check
+npm test
+npm run offline
+```
+
+Далее следуйте [инструкции установки Windows/Linux](seo-research/docs/INSTALL.md). Offline-цикл не требует учётных данных Яндекса. Для live-исследования настройте собственные ключи и явно согласуйте бюджет; ограничения Preview перечислены в [README](seo-research/README.md).
+
 Для **Agenvous** (из корня ai/):
 
 ```bash
@@ -114,7 +144,7 @@ go build -o agenvousd ./cmd/agenvousd
 - MCP-серверы и рабочие базы рассчитаны на локальное использование. Ключи API, OAuth-секреты, cookies, браузерные профили, рабочие SQLite-базы и результаты исследований **не следует коммитить**.
 - Источники могут иметь ограничения доступа, квоты и условия использования. Для автоматизированного доступа соблюдайте правила поставщиков и платформ; не обходите CAPTCHA и блокировки.
 - Цены, остатки и показатели спроса меняются. Для значимых решений проверяйте актуальность, первоисточники и ограничения метода.
-- Детальные правила см. в [Electronics Parts SECURITY](electronics-parts/SECURITY.md), [Market Research SECURITY](market-research/SECURITY.md) и [Agenvous SECURITY](agenvous/SECURITY.md).
+- Детальные правила см. в [Electronics Parts SECURITY](electronics-parts/SECURITY.md), [Market Research SECURITY](market-research/SECURITY.md), [SEO Research SECURITY](seo-research/SECURITY.md) и [Agenvous SECURITY](agenvous/SECURITY.md).
 
 ## Лицензия
 

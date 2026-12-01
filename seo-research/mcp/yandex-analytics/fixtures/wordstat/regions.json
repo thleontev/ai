@@ -1,0 +1,22 @@
+{
+  "results": [
+    {
+      "region": "1",
+      "count": 1000,
+      "share": 0.00033,
+      "affinityIndex": 75.3
+    },
+    {
+      "region": "90002",
+      "count": 200,
+      "share": 0.00028,
+      "affinityIndex": 66.2
+    },
+    {
+      "region": "90004",
+      "count": 80,
+      "share": 0.00015,
+      "affinityIndex": 31.7
+    }
+  ]
+}

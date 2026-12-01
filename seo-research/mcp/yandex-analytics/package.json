@@ -1,0 +1,18 @@
+{
+  "name": "yandex-analytics-mcp",
+  "version": "1.2.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server for Yandex Cloud Search API v2: Wordstat statistics + Web search (sync and deferred)",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check core.mjs && node --check budget.mjs && node --check errors.mjs && node --check webmaster.mjs",
+    "test": "node --test core.test.mjs server.test.mjs webmaster.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "zod": "^4.4.3"
+  }
+}

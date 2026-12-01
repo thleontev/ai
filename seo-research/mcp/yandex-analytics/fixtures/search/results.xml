@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<yandexsearch version="1.0">
+  <request>
+    <query>test query</query>
+    <page>0</page>
+  </request>
+  <response>
+    <found>2</found>
+    <found-docs priority="all">2</found-docs>
+    <found-docs-human>found 2 results</found-docs-human>
+    <results>
+      <grouping>
+        <found-docs priority="all">2</found-docs>
+        <found-docs-human>found 2 results</found-docs-human>
+        <doc id="doc-1">
+          <url>https://example.org/one</url>
+          <domain>example.org</domain>
+          <title><hlword>Example</hlword> first &amp; title</title>
+          <headline>First headline with &quot;quotes&quot;.</headline>
+          <passages>
+            <passage>First passage text.</passage>
+          </passages>
+          <languages>
+            <language>ru</language>
+          </languages>
+        </doc>
+        <doc id="doc-2">
+          <url>https://example.org/two</url>
+          <domain>example.org</domain>
+          <title>Second title</title>
+          <passages>
+            <passage>Second passage text.</passage>
+          </passages>
+          <languages>
+            <language>en</language>
+          </languages>
+        </doc>
+      </grouping>
+    </results>
+  </response>
+</yandexsearch>

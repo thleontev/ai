@@ -1,0 +1,32 @@
+{
+  "regions": [
+    {
+      "id": "90000",
+      "label": "Example country",
+      "children": [
+        {
+          "id": "90001",
+          "label": "Example district",
+          "children": [
+            {
+              "id": "90002",
+              "label": "Example region",
+              "children": [
+                {
+                  "id": "90003",
+                  "label": "Example city",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "id": "90004",
+              "label": "Example island",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

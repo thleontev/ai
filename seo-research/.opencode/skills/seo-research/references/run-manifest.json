@@ -1,0 +1,51 @@
+{
+  "schema": "seo-research-v1",
+  "run_id": null,
+  "site_url": null,
+  "started_at": null,
+  "target_regions": [],
+  "sources": {
+    "wordstat": {
+      "status": "NOT_CHECKED",
+      "data_cutoff_date": "2026-10-07",
+      "data_freshness": {
+        "status": "UNKNOWN",
+        "as_of": null,
+        "window": null
+      }
+    },
+    "search_api": {
+      "status": "NOT_CHECKED"
+    },
+    "public_web": {
+      "status": "NOT_CHECKED"
+    },
+    "webmaster": {
+      "status": "NOT_CHECKED"
+    }
+  },
+  "budget": {
+    "approved_rub": null,
+    "wordstat_max": 12,
+    "search_queries_max": 10,
+    "public_pages_max": 20,
+    "wordstat_paid_allowed": false,
+    "wordstat_paid_max": 0,
+    "paid_search_allowed": false,
+    "paid_search_max": 0,
+    "actual_wordstat": 0,
+    "actual_search_queries": 0,
+    "actual_public_pages": 0,
+    "actual_paid_wordstat_requests": 0,
+    "actual_paid_search_requests": 0,
+    "webmaster_analytics_pages_max": 12,
+    "actual_webmaster_analytics_pages": 0
+  },
+  "deferred_requests": [],
+  "queries": [],
+  "evidence": [],
+  "status": "HOLD",
+  "limitations": [],
+  "cycle_status": "BASELINE_PENDING",
+  "change_log": []
+}

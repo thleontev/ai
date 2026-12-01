@@ -1,0 +1,10 @@
+{
+  "hosts": [
+    {
+      "host_id": "https:example.org:443",
+      "ascii_host_url": "https://example.org/",
+      "unicode_host_url": "https://example.org/",
+      "verified": true
+    }
+  ]
+}

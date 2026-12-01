@@ -1,0 +1,23 @@
+{
+  "totalCount": 1000,
+  "results": [
+    {
+      "phrase": "sample query",
+      "count": 1000
+    },
+    {
+      "phrase": "sample query buy",
+      "count": 250
+    },
+    {
+      "phrase": "sample query price",
+      "count": 120
+    }
+  ],
+  "associations": [
+    {
+      "phrase": "sample association",
+      "count": 50
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "http_status": 404,
+  "body": {
+    "error_code": "HOST_NOT_LOADED",
+    "error_message": "Synthetic host unavailable",
+    "host_id": "https:example.org:443"
+  }
+}

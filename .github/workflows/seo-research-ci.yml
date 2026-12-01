@@ -1,0 +1,49 @@
+name: SEO Research CI
+
+on:
+  push:
+    paths:
+      - 'seo-research/**'
+      - '.github/workflows/seo-research-ci.yml'
+  pull_request:
+    paths:
+      - 'seo-research/**'
+      - '.github/workflows/seo-research-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: seo-research
+    env:
+      WORDSTAT_ALLOW_PAID: 'false'
+      WORDSTAT_MAX_PAID_REQUESTS: '0'
+      SEARCH_API_ALLOW_PAID: 'false'
+      SEARCH_API_MAX_PAID_REQUESTS: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run setup
+      - run: npm run check
+      - run: npm test
+      - run: npm run offline
+      - run: npm audit --omit=dev --prefix mcp/yandex-analytics
+      - run: git diff --check
+      - if: github.event_name == 'pull_request'
+        run: git diff --check HEAD~1 HEAD
+      - if: github.event_name != 'pull_request'
+        run: git show --first-parent --format= --check HEAD

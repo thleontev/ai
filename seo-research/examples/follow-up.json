@@ -1,0 +1,33 @@
+{
+  "host_id": "https:alpha.example:443",
+  "fetched_at": "2026-12-01T10:00:00Z",
+  "parameters": {
+    "text_indicator": "QUERY",
+    "device_type_indicator": "ALL",
+    "search_location": "WEB_LOCATION",
+    "offset": 0,
+    "limit": 20
+  },
+  "count": 2,
+  "returned_count": 2,
+  "offset": 0,
+  "limit": 20,
+  "next_offset": null,
+  "incomplete": false,
+  "completeness": {"api_count": 2, "returned_count": 2, "next_offset": null, "incomplete": false},
+  "text_indicator_to_statistics": [
+    {
+      "text_indicator": {"type": "QUERY", "value": "sample query"},
+      "statistics": [
+        {"date": "2026-11-20", "field": "IMPRESSIONS", "value": 120},
+        {"date": "2026-11-20", "field": "CLICKS", "value": 7},
+        {"date": "2026-11-27", "field": "IMPRESSIONS", "value": 145},
+        {"date": "2026-11-27", "field": "CLICKS", "value": 9}
+      ]
+    },
+    {
+      "text_indicator": {"type": "QUERY", "value": "second sample"},
+      "statistics": [{"date": "2026-11-20", "field": "IMPRESSIONS", "value": 40}]
+    }
+  ]
+}

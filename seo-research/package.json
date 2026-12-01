@@ -1,0 +1,15 @@
+{
+  "name": "seo-research-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "scripts": {
+    "setup": "npm ci --prefix mcp/yandex-analytics",
+    "check": "node scripts/check-docs.mjs && npm run check --prefix mcp/yandex-analytics && npm run check --prefix storage",
+    "test": "npm run check && npm test --prefix mcp/yandex-analytics && npm test --prefix storage",
+    "offline": "node storage/offline-cycle.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
