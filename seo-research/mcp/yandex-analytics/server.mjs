@@ -17,7 +17,7 @@ import {
   SORT_BY_VALUES,
   WORDSTAT_RAW_ALLOWED_PATHS,
 } from "./core.mjs";
-import {redactSecrets, safeErrorMessage} from "./errors.mjs";
+import {errorDetails, redactSecrets, safeErrorMessage} from "./errors.mjs";
 
 const budget = createBudget({env: process.env});
 const api = createYandexApi({env: process.env, budget});
@@ -33,8 +33,12 @@ function textResult(value) {
 }
 
 function errorResult(error) {
+  const details = errorDetails(error, allSecrets);
+  const content = [{type: "text", text: redactSecrets(safeErrorMessage(error), allSecrets)}];
+  if (details) content.push({type: "text", text: JSON.stringify(details)});
   return {
-    content: [{type: "text", text: redactSecrets(safeErrorMessage(error), allSecrets)}],
+    content,
+    ...(details ? {structuredContent: details} : {}),
     isError: true,
   };
 }
@@ -128,7 +132,7 @@ function registerTools(server) {
       title: "Local API budget and source status",
       description:
         "Returns process-local HTTP attempt counters, paid request counters for Wordstat and Search API, paused " +
-        "sources and the configured Wordstat data-freshness cutoff. Counters reset only when the MCP process " +
+        "sources, blocked Wordstat dynamics periods and the data-freshness cutoff. Counters reset only when the MCP process " +
         "restarts; they are not provider quota or a billing ledger. No secrets, folder IDs or tokens are returned.",
       inputSchema: {},
     },
@@ -172,7 +176,8 @@ function registerTools(server) {
       description:
         "Returns the frequency of a phrase over time (daily/weekly/monthly). toDate must be the end of the period: " +
         "for PERIOD_MONTHLY the last day of a month, for PERIOD_WEEKLY a Sunday. Dates are YYYY-MM-DD. " +
-        "For PERIOD_DAILY, from_date cannot be older than 60 days (API returns HTTP 400). " +
+        "For PERIOD_DAILY, from_date cannot be older than 60 days. Confirmed period errors block calls with " +
+        "the same aggregation and dates; a GROUP_BLOCKED response uses no HTTP attempt. " +
         "Billable: requires WORDSTAT_ALLOW_PAID=true and WORDSTAT_MAX_PAID_REQUESTS>0; no automatic retries. " +
         "Response includes `data_freshness` and flags whether the requested period is after the configured cutoff. " +
         "Missing counts/share values are null, not 0.",
@@ -386,7 +391,7 @@ function registerTools(server) {
 
 const server = new McpServer({
   name: "Yandex Analytics",
-  version: "1.2.0",
+  version: "1.2.1",
 });
 
 registerTools(server);

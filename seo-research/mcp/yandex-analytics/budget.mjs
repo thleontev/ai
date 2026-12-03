@@ -68,7 +68,7 @@ export function createBudget({env = process.env} = {}) {
     if (reason) {
       throw new SourceError(
         `${httpLabel(source)}: source paused after ${reason}; no automatic retries in this run.`,
-        {source, code: "SOURCE_PAUSED"},
+        {source, code: "SOURCE_PAUSED", scope: "source", reason, skipped: true},
       );
     }
   }
@@ -79,7 +79,7 @@ export function createBudget({env = process.env} = {}) {
       throw new SourceError(
         `${httpLabel(source)}: local HTTP attempt limit exhausted (${used[source]}/${limits[source]}). ` +
           "Counters are in memory and reset only when the MCP process restarts; raise the limit deliberately if needed.",
-        {source, code: "BUDGET_EXHAUSTED"},
+        {source, code: "BUDGET_EXHAUSTED", scope: "source", reason: "HTTP_ATTEMPT_LIMIT", skipped: true},
       );
     }
     used[source] += 1;
@@ -100,20 +100,20 @@ export function createBudget({env = process.env} = {}) {
       throw new SourceError(
         `${config.label}: paid requests are disabled locally. Set ${config.allowEnv}=true and ` +
           `${config.limitEnv}>0 after a budget is approved; no request was sent.`,
-        {source, code: "PAID_DISABLED"},
+        {source, code: "PAID_DISABLED", scope: "source", reason: "PAID_GATE_CLOSED", skipped: true},
       );
     }
     if (state.limit <= 0) {
       throw new SourceError(
         `${config.label}: local paid request limit is not configured. Set ${config.limitEnv}>0; no request was sent.`,
-        {source, code: "PAID_DISABLED"},
+        {source, code: "PAID_DISABLED", scope: "source", reason: "PAID_GATE_CLOSED", skipped: true},
       );
     }
     if (state.used + count > state.limit) {
       throw new SourceError(
         `${config.label}: local paid request limit would be exceeded (used ${state.used} of ${state.limit}, ` +
           `requested ${count}). The counter is in memory; restarting it does not restore provider quota or billing.`,
-        {source, code: "BUDGET_EXHAUSTED"},
+        {source, code: "BUDGET_EXHAUSTED", scope: "source", reason: "PAID_ATTEMPT_LIMIT", skipped: true},
       );
     }
   }

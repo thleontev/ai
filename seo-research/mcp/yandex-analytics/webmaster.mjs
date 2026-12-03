@@ -214,14 +214,16 @@ export function createWebmasterClient({
   token = clean(token);
   hostId = clean(hostId);
   let pausedReason = null;
+  let pausedScope = "source";
   let identity;
 
   const secrets = [token, hostId].filter(Boolean);
   const fail = (message, extra = {}) =>
     new SourceError(redactSecrets(message, secrets), {source: "webmaster", ...extra});
 
-  function pause(reason) {
+  function pause(reason, scope) {
     pausedReason = reason;
+    pausedScope = scope;
     budget?.block("webmaster", reason);
   }
 
@@ -229,7 +231,7 @@ export function createWebmasterClient({
     const reason = pausedReason ?? (budget?.isBlocked("webmaster") ? "a previous HTTP 401/403/429" : null);
     if (reason) {
       throw fail(`Webmaster: paused after ${reason}; no automatic retries in this run.`, {
-        code: "SOURCE_PAUSED",
+        code: "SOURCE_PAUSED", scope: pausedScope, reason, skipped: true,
       });
     }
   }
@@ -237,7 +239,7 @@ export function createWebmasterClient({
   async function request(path, {body, searchParams} = {}) {
     if (!token || !hostId) {
       throw fail("Webmaster: configure WEBMASTER_OAUTH_TOKEN and WEBMASTER_HOST_ID locally.", {
-        code: "NOT_CONFIGURED",
+        code: "NOT_CONFIGURED", scope: "source", skipped: true,
       });
     }
     assertActive();
@@ -261,15 +263,16 @@ export function createWebmasterClient({
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
-      throw fail("Webmaster: network, redirect or timeout error.", {code: "NETWORK"});
+      throw fail("Webmaster: network, redirect or timeout error.", {code: "NETWORK", httpAttempts: 1});
     }
 
     if (!response.ok) {
       let errorCode = null;
       let errorMessage = null;
-      if (response.status === 401 || response.status === 403 || response.status === 429) {
-        pause(`HTTP ${response.status}`);
-      }
+      const blocking = [401, 403, 429].includes(response.status);
+      const errorScope = response.status === 403 && path.includes("/hosts/") ? "host" : "source";
+      const reason = blocking ? "HTTP " + response.status : null;
+      if (blocking) pause(reason, errorScope);
       try {
         const text = await response.text();
         const parsed = text ? JSON.parse(text) : null;
@@ -293,7 +296,10 @@ export function createWebmasterClient({
         `Webmaster: HTTP ${response.status}${errorCode ? ` (${errorCode})` : ""}.${detail} ` +
           guidanceFor(errorCode) +
           ([401, 403, 429].includes(response.status) ? " Source paused for this run." : ""),
-        {status: response.status, code: "HTTP_ERROR"},
+        {
+          status: response.status, code: "HTTP_ERROR", scope: blocking ? errorScope : "request",
+          reason, providerCode: errorCode, httpAttempts: 1,
+        },
       );
     }
 
@@ -301,10 +307,12 @@ export function createWebmasterClient({
     try {
       data = await response.json();
     } catch {
-      throw fail("Webmaster: invalid JSON response.", {code: "INVALID_JSON"});
+      throw fail("Webmaster: invalid JSON response.", {code: "INVALID_JSON", status: response.status, httpAttempts: 1});
     }
     if (!isRecord(data)) {
-      throw fail("Webmaster: invalid API response.", {code: "INVALID_RESPONSE"});
+      throw fail("Webmaster: invalid API response.", {
+        code: "INVALID_RESPONSE", status: response.status, httpAttempts: 1,
+      });
     }
     if (data.error_code) {
       const detail =
@@ -313,25 +321,27 @@ export function createWebmasterClient({
           : "";
       throw fail(
         `Webmaster: API returned an error payload for a successful HTTP status (${data.error_code}).${detail}`,
-        {code: "INVALID_RESPONSE"},
+        {code: "INVALID_RESPONSE", status: response.status, httpAttempts: 1},
       );
     }
-    return data;
+    return {data, status: response.status};
   }
 
   async function discover() {
-    const user = await request("/user");
+    const {data: user, status: userHttpStatus} = await request("/user");
     const uid = String(user.user_id ?? "");
     if (!/^\d+$/.test(uid) || (typeof user.user_id === "number" && !Number.isSafeInteger(user.user_id))) {
-      throw fail("Webmaster: invalid user ID.", {code: "INVALID_RESPONSE"});
+      throw fail("Webmaster: invalid user ID.", {code: "INVALID_RESPONSE", status: userHttpStatus, httpAttempts: 1});
     }
-    const {hosts} = await request(`/user/${uid}/hosts`);
+    const {data: {hosts}, status: hostsHttpStatus} = await request(`/user/${uid}/hosts`);
     if (!Array.isArray(hosts)) {
-      throw fail("Webmaster: invalid hosts response.", {code: "INVALID_RESPONSE"});
+      throw fail("Webmaster: invalid hosts response.", {code: "INVALID_RESPONSE", status: hostsHttpStatus, httpAttempts: 1});
     }
     const host = hosts.find(item => item?.host_id === hostId && item?.verified === true);
     if (!host) {
-      throw fail("Webmaster: configured host is not verified for this account.", {code: "HOST_NOT_VERIFIED"});
+      throw fail("Webmaster: configured host is not verified for this account.", {
+        code: "HOST_NOT_VERIFIED", scope: "host", status: hostsHttpStatus, httpAttempts: 1,
+      });
     }
     return {
       path: `/user/${uid}/hosts/${encodeURIComponent(hostId)}`,
@@ -351,14 +361,24 @@ export function createWebmasterClient({
     return identity;
   }
 
-  async function read(suffix, {searchParams = null, validate = null} = {}) {
+  async function read(suffix, {searchParams = null, body, validate = null} = {}) {
     const host = await scope();
-    const data = await request(host.path + suffix, {searchParams});
+    const {data, status} = await request(host.path + suffix, {searchParams, body});
+    let result;
+    try {
+      result = validate ? validate(data) : data;
+    } catch (error) {
+      if (error instanceof SourceError) {
+        error.status = status;
+        error.httpAttempts = 1;
+      }
+      throw error;
+    }
     return {
       host_id: host.host_id,
       fetched_at: new Date(now()).toISOString(),
-      parameters: searchParams ?? {},
-      data: validate ? validate(data) : data,
+      parameters: body ?? searchParams ?? {},
+      data: result,
     };
   }
 
@@ -395,7 +415,6 @@ export function createWebmasterClient({
       throw fail("Webmaster: invalid analytics parameters.", {code: "INVALID_ARGUMENT"});
     }
 
-    const host = await scope();
     const body = {
       text_indicator,
       device_type_indicator,
@@ -404,23 +423,26 @@ export function createWebmasterClient({
       limit,
       ...(region_ids.length ? {region_ids} : {}),
     };
-    const data = await request(host.path + "/query-analytics/list", {body});
-    const rows = requireArray(data.text_indicator_to_statistics, "text_indicator_to_statistics");
-    const count = strictInteger(data.count, "count");
-    if (rows.length > limit) {
-      throw fail("Webmaster: analytics response returned more rows than the requested local limit.", {
-        code: "INVALID_RESPONSE",
-      });
-    }
-    const normalizedRows = rows.map(row => validateAnalyticsRow(row, text_indicator));
+    const {data, ...metadata} = await read("/query-analytics/list", {
+      body,
+      validate: payload => {
+        const rows = requireArray(payload.text_indicator_to_statistics, "text_indicator_to_statistics");
+        const count = strictInteger(payload.count, "count");
+        if (rows.length > limit) {
+          throw fail("Webmaster: analytics response returned more rows than the requested local limit.", {
+            code: "INVALID_RESPONSE",
+          });
+        }
+        return {count, rows: rows.map(row => validateAnalyticsRow(row, text_indicator))};
+      },
+    });
+    const {count, rows: normalizedRows} = data;
     const nextOffset =
       normalizedRows.length > 0 && offset + normalizedRows.length < count
         ? offset + normalizedRows.length
         : null;
     return {
-      host_id: host.host_id,
-      fetched_at: new Date(now()).toISOString(),
-      parameters: body,
+      ...metadata,
       count,
       returned_count: normalizedRows.length,
       offset,

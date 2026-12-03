@@ -305,9 +305,12 @@ test("actual ACCESS_FORBIDDEN fixture is surfaced and pauses Webmaster", async (
   await assert.rejects(client.summary(), error => {
     assert.match(error.message, /ACCESS_FORBIDDEN/);
     assert.match(error.message, /Required scope: COMMON/);
+    assert.equal(error.scope, "host");
+    assert.equal(error.providerCode, "ACCESS_FORBIDDEN");
+    assert.equal(error.httpAttempts, 1);
     return true;
   });
-  await assert.rejects(client.summary(), /paused/);
+  await assert.rejects(client.summary(), {code: "SOURCE_PAUSED", scope: "host", httpAttempts: 0, skipped: true});
 });
 
 test("actual HOST_NOT_LOADED fixture is baseline pending and does not pause Webmaster", async () => {

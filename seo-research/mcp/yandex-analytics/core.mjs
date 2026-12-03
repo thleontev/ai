@@ -8,7 +8,7 @@
 // - responses are validated by shape and type, and missing values stay null.
 
 import {createBudget, positiveInteger} from "./budget.mjs";
-import {SourceError, redactSecrets, safeErrorMessage} from "./errors.mjs";
+import {SourceError, errorDetails, redactSecrets, safeErrorMessage} from "./errors.mjs";
 
 export const MAX_ITEMS_IN_RESPONSE = 300;
 export const SEARCH_MAX_QUERIES_PER_SUBMIT = 50;
@@ -20,6 +20,10 @@ export const REGIONS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const MAX_ATTEMPTS_PER_CALL = 6;
 export const WORDSTAT_RAW_ALLOWED_PATHS = Object.freeze(["topRequests", "dynamics", "regions", "getRegionsTree"]);
 export const WORDSTAT_BILLABLE_PATHS = Object.freeze(["topRequests", "dynamics", "regions"]);
+const DAY_MS = 86_400_000;
+const DAILY_WINDOW_DAYS = 60;
+const PERIOD_UNAVAILABLE = "WORDSTAT_PERIOD_UNAVAILABLE";
+const DAILY_WINDOW_ERROR = /^(?:rpc error: code = InvalidArgument desc = )?The from field value is older than 60 days\.?$/i;
 // Official Wordstat data limitation known on 2026-11-30. Override with
 // WORDSTAT_DATA_CUTOFF_DATE=YYYY-MM-DD, or set it to "off" to mark freshness unknown.
 export const DEFAULT_WORDSTAT_DATA_CUTOFF_DATE = "2026-10-07";
@@ -380,7 +384,7 @@ export function parseSearchXml(xml) {
   const errorMatch = closedError ?? selfClosingError;
   if (errorMatch) {
     const attributes = errorMatch[1] ?? "";
-    const code = /\bcode\s*=\s*["']([^"']*)["']/i.exec(attributes)?.[1] ?? null;
+    const code = /\bcode\s*=\s*["'](\d{1,10})["']/i.exec(attributes)?.[1] ?? null;
     const message = closedError ? cleanXmlText(closedError[2]) : "";
     if (code === "15") {
       return {
@@ -393,7 +397,7 @@ export function parseSearchXml(xml) {
     }
     throw new SourceError(
       `Search API error${code ? ` (code ${code})` : ""}: ${message || "no message"}.`,
-      {source: "search", code: code ? `API_ERROR_${code}` : "API_ERROR"},
+      {source: "search", code: code ? `API_ERROR_${code}` : "API_ERROR", providerCode: code},
     );
   }
 
@@ -526,6 +530,59 @@ function publicParameters(body) {
   return rest;
 }
 
+function validateDynamicsPeriod(group, now) {
+  const {period, from_date: from, to_date: to} = group;
+  const fromDay = new Date(toIsoDate(from));
+  const toDay = new Date(toIsoDate(to));
+  let detail = null;
+  if (from > to) {
+    detail = "from_date must not be after to_date.";
+  } else if (period === "PERIOD_WEEKLY" && (fromDay.getUTCDay() !== 1 || toDay.getUTCDay() !== 0)) {
+    detail = "Weekly dates must start on Monday and end on Sunday.";
+  } else if (period === "PERIOD_MONTHLY" &&
+      (fromDay.getUTCDate() !== 1 || new Date(toDay.getTime() + DAY_MS).getUTCDate() !== 1)) {
+    detail = "Monthly dates must start and end on month boundaries.";
+  } else if (period === "PERIOD_DAILY" &&
+      fromDay.getTime() < (Math.floor(now / DAY_MS) - DAILY_WINDOW_DAYS) * DAY_MS) {
+    detail = "Daily from_date is older than 60 days.";
+  }
+  if (detail) {
+    throw new SourceError("Wordstat API: " + detail, {
+      source: "wordstat", code: "INVALID_ARGUMENT", scope: "group", reason: "INVALID_DYNAMICS_PERIOD", group,
+    });
+  }
+}
+
+function dynamicsGroup(body) {
+  const {period} = body;
+  if (!PERIOD_VALUES.includes(period)) return null;
+  // The normalized method sends UTC midnight. Recognize equivalent raw timestamps too.
+  const dates = [body.fromDate ?? body.from_date, body.toDate ?? body.to_date].map(value => {
+    if (isCalendarDate(value)) return value;
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value) || !isCalendarDate(value.slice(0, 10))) {
+      return null;
+    }
+    const time = Date.parse(value);
+    return Number.isFinite(time) && time % DAY_MS === 0 ? new Date(time).toISOString().slice(0, 10) : null;
+  });
+  const [from_date, to_date] = dates;
+  if (!from_date || !to_date) return null;
+  return {method: "dynamics", period, from_date, to_date};
+}
+
+function normalizeResponse(normalize, response, source) {
+  try {
+    return normalize(response.data);
+  } catch (error) {
+    if (error instanceof SourceError) {
+      error.source = source;
+      error.status = response.status;
+      error.httpAttempts = response.httpAttempts;
+    }
+    throw error;
+  }
+}
+
 export function createYandexApi({
   env = process.env,
   fetchImpl = globalThis.fetch,
@@ -549,6 +606,8 @@ export function createYandexApi({
 
   const secrets = [API_KEY, FOLDER_ID, SEARCH_API_KEY, SEARCH_FOLDER_ID].filter(Boolean);
   const deferredRegistry = new Map();
+  const dynamicsRequests = new Map();
+  const blockedPeriods = new Map();
   let lastRequestAt = 0;
   let regionsCache = null;
   let regionsCacheAt = 0;
@@ -568,7 +627,7 @@ export function createYandexApi({
     if (!API_KEY || !FOLDER_ID) {
       throw new SourceError(
         "Wordstat API is not configured: set WORDSTAT_API_KEY and WORDSTAT_FOLDER_ID locally. See README.md.",
-        {source: "wordstat", code: "NOT_CONFIGURED"},
+        {source: "wordstat", code: "NOT_CONFIGURED", scope: "source", skipped: true},
       );
     }
   }
@@ -600,7 +659,9 @@ export function createYandexApi({
 
   function assertFreshnessConfig() {
     if (CUTOFF_CONFIG.error) {
-      throw new SourceError(CUTOFF_CONFIG.error, {source: "wordstat", code: "INVALID_CONFIGURATION"});
+      throw new SourceError(CUTOFF_CONFIG.error, {
+        source: "wordstat", code: "INVALID_CONFIGURATION", scope: "source", skipped: true,
+      });
     }
   }
 
@@ -617,7 +678,7 @@ export function createYandexApi({
       throw new SourceError(
         "Search API is not configured: set SEARCH_API_KEY / SEARCH_FOLDER_ID " +
           "(or WORDSTAT_API_KEY / WORDSTAT_FOLDER_ID) and activate Search API for the folder.",
-        {source: "search", code: "NOT_CONFIGURED"},
+        {source: "search", code: "NOT_CONFIGURED", scope: "source", skipped: true},
       );
     }
   }
@@ -636,6 +697,20 @@ export function createYandexApi({
     return cleaned ? cleaned.slice(0, 200) : null;
   }
 
+  function extractProviderCode(parsed) {
+    const value = parsed?.error?.code ?? parsed?.code;
+    if (Number.isSafeInteger(value)) return value;
+    return typeof value === "string" && /^[A-Z0-9_]{1,40}$/i.test(value) ? redactSecrets(value, secrets) : null;
+  }
+
+  async function readErrorBody(response) {
+    try {
+      return JSON.parse(await readText(response));
+    } catch {
+      return null;
+    }
+  }
+
   async function readText(response) {
     try {
       return await response.text();
@@ -647,26 +722,41 @@ export function createYandexApi({
   async function request(
     method,
     url,
-    {source, label = "API", headers = {}, body, retries = MAX_RETRIES, retryTransient = true, paid = false} = {},
+    {source, label = "API", headers = {}, body, retries = MAX_RETRIES, retryTransient = true, paid = false, group} = {},
   ) {
     const paidSource = paid === true ? "search" : paid || null;
     const isPaid = Boolean(paidSource);
     const maxAttempts = Math.max(1, Math.min(retries, MAX_ATTEMPTS_PER_CALL - 1) + 1);
+    let payload;
+    try {
+      payload = body === undefined ? undefined : JSON.stringify(body);
+    } catch {
+      throw new SourceError(label + ": request body must be serializable as JSON.", {source, code: "INVALID_ARGUMENT"});
+    }
     let lastError = null;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      budget.assertOpen(source);
-      await rateLimit();
-      if (isPaid) budget.assertPaidAllowed(paidSource, 1);
-      budget.consume(source);
-      if (isPaid) budget.consumePaid(paidSource, 1);
+      try {
+        budget.assertOpen(source);
+        await rateLimit();
+        if (isPaid) budget.assertPaidAllowed(paidSource, 1);
+        budget.consume(source);
+        if (isPaid) budget.consumePaid(paidSource, 1);
+      } catch (error) {
+        if (error instanceof SourceError && attempt > 0) {
+          error.httpAttempts = attempt;
+          error.skipped = false;
+        }
+        throw error;
+      }
+      const httpAttempts = attempt + 1;
 
       let response;
       try {
         response = await fetchImpl(url, {
           method,
           headers: {"Content-Type": "application/json", ...headers},
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: payload,
           redirect: "error",
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
@@ -679,6 +769,7 @@ export function createYandexApi({
             code: "NETWORK",
             indeterminate: isPaid,
             retryable: true,
+            httpAttempts,
           },
         );
         if (isPaid || !retryTransient || attempt === maxAttempts - 1) throw lastError;
@@ -687,14 +778,18 @@ export function createYandexApi({
       }
 
       if (response.status === 401 || response.status === 403) {
-        budget.block(source, `HTTP ${response.status}`);
+        const reason = "HTTP " + response.status;
+        // All methods for each cloud client share its configured credentials/folder.
+        budget.block(source, reason);
+        const providerCode = extractProviderCode(await readErrorBody(response));
         throw new SourceError(
           `${label}: HTTP ${response.status}. Check local credentials and permissions; source paused for this run.`,
-          {source, status: response.status, code: "AUTH"},
+          {source, status: response.status, code: "AUTH", scope: "source", reason, providerCode, httpAttempts},
         );
       }
       if (response.status === 429) {
         budget.block(source, "HTTP 429");
+        const providerCode = extractProviderCode(await readErrorBody(response));
         const retryAfterRaw = typeof response.headers?.get === "function" ? response.headers.get("retry-after") : null;
         const retryAfter = typeof retryAfterRaw === "string" && /^[0-9]{1,6}$/.test(retryAfterRaw.trim())
           ? retryAfterRaw.trim()
@@ -703,19 +798,15 @@ export function createYandexApi({
           `${label}: HTTP 429${retryAfter ? ` (Retry-After: ${retryAfter}s)` : ""}. Source paused for this run; ` +
             "respect the provider quota and do not restart to bypass it. Provider billing for this attempt is not " +
             "confirmed by the API; count it conservatively in the local run journal.",
-          {source, status: 429, code: "RATE_LIMIT"},
+          {source, status: 429, code: "RATE_LIMIT", scope: "source", reason: "HTTP 429", providerCode, httpAttempts},
         );
       }
 
       if (!response.ok) {
-        const rawText = await readText(response);
-        let bodyJson = null;
-        try {
-          bodyJson = rawText ? JSON.parse(rawText) : null;
-        } catch {
-          bodyJson = null;
-        }
+        const bodyJson = await readErrorBody(response);
         const apiMessage = extractApiMessage(bodyJson);
+        const periodUnavailable = response.status === 400 && group?.period === "PERIOD_DAILY" &&
+          DAILY_WINDOW_ERROR.test(apiMessage ?? "");
         const retryable = response.status >= 500;
         const message =
           `${label}: HTTP ${response.status}${apiMessage ? ` (${apiMessage})` : ""}.` +
@@ -726,6 +817,9 @@ export function createYandexApi({
           code: "HTTP_ERROR",
           indeterminate: isPaid && retryable,
           retryable,
+          providerCode: extractProviderCode(bodyJson),
+          httpAttempts,
+          ...(periodUnavailable ? {scope: "group", reason: PERIOD_UNAVAILABLE, group} : {}),
         });
         if (retryable && retryTransient && !isPaid && attempt < maxAttempts - 1) {
           lastError = error;
@@ -745,6 +839,7 @@ export function createYandexApi({
           status: response.status,
           code: "EMPTY_BODY",
           indeterminate: isPaid,
+          httpAttempts,
         });
       }
       let parsed;
@@ -756,6 +851,7 @@ export function createYandexApi({
           status: response.status,
           code: "INVALID_JSON",
           indeterminate: isPaid,
+          httpAttempts,
         });
       }
       if (!isRecord(parsed)) {
@@ -764,37 +860,62 @@ export function createYandexApi({
           status: response.status,
           code: "INVALID_JSON",
           indeterminate: isPaid,
+          httpAttempts,
         });
       }
-      return {status: response.status, data: parsed};
+      return {status: response.status, data: parsed, httpAttempts};
     }
 
     throw lastError ?? new SourceError(`${label}: unexpected request failure.`, {source, code: "UNKNOWN"});
   }
 
-  async function wordstatCall(path, body = {}, {paid = WORDSTAT_BILLABLE_PATHS.includes(path)} = {}) {
+  async function wordstatCall(path, body = {}, normalize = data => data) {
     ensureWordstatConfigured();
-    const isPaid = Boolean(paid);
-    if (isPaid) {
-      assertFreshnessConfig();
-      budget.assertPaidAllowed("wordstat", 1);
-    }
-    if (!isRecord(body)) {
-      throw new SourceError("Wordstat API: request body must be a JSON object.", {
+    const paid = WORDSTAT_BILLABLE_PATHS.includes(path);
+    if (paid) assertFreshnessConfig();
+    const group = path === "dynamics" ? dynamicsGroup(body) : null;
+    const send = async () => {
+      if (paid) budget.assertPaidAllowed("wordstat");
+      const response = await request("POST", `${API_BASE}/${path}`, {
         source: "wordstat",
-        code: "INVALID_ARGUMENT",
+        label: "Wordstat API",
+        headers: {Authorization: `Api-Key ${API_KEY}`},
+        body: {...body, folderId: FOLDER_ID},
+        paid: paid ? "wordstat" : false,
+        retries: paid ? 0 : MAX_RETRIES,
+        retryTransient: !paid,
+        group,
       });
-    }
-    const {data} = await request("POST", `${API_BASE}/${path}`, {
-      source: "wordstat",
-      label: "Wordstat API",
-      headers: {Authorization: `Api-Key ${API_KEY}`},
-      body: {...body, folderId: FOLDER_ID},
-      paid: isPaid ? "wordstat" : false,
-      retries: isPaid ? 0 : MAX_RETRIES,
-      retryTransient: !isPaid,
+      return normalizeResponse(normalize, response, "wordstat");
+    };
+    if (!group) return send();
+
+    validateDynamicsPeriod(group, now());
+    const key = JSON.stringify(group);
+    const previous = dynamicsRequests.get(key);
+    const current = Promise.resolve(previous).catch(() => {}).then(async () => {
+      const blocked = blockedPeriods.get(key);
+      if (blocked) {
+        throw new SourceError("Wordstat API: period already rejected; no request was sent for this phrase.", {
+          source: "wordstat", code: "GROUP_BLOCKED", scope: "group", reason: blocked.reason, group,
+          providerCode: blocked.provider_code, skipped: true,
+        });
+      }
+      try {
+        return await send();
+      } catch (error) {
+        if (error instanceof SourceError && error.reason === PERIOD_UNAVAILABLE) {
+          blockedPeriods.set(key, errorDetails(error, secrets));
+        }
+        throw error;
+      }
     });
-    return data;
+    dynamicsRequests.set(key, current);
+    try {
+      return await current;
+    } finally {
+      if (dynamicsRequests.get(key) === current) dynamicsRequests.delete(key);
+    }
   }
 
   async function topRequests(input) {
@@ -805,7 +926,7 @@ export function createYandexApi({
       numPhrases: input.num_phrases,
       regions: Array.isArray(input.regions) ? input.regions : [],
       devices: Array.isArray(input.devices) ? input.devices : [],
-    });
+    }, normalizeTopRequests);
     return {
       phrase: input.phrase,
       parameters: {
@@ -813,7 +934,7 @@ export function createYandexApi({
         devices: Array.isArray(input.devices) ? input.devices : [],
         num_phrases: input.num_phrases,
       },
-      ...normalizeTopRequests(data),
+      ...data,
       data_freshness: wordstatFreshnessStatus({window: "last_30_days"}),
     };
   }
@@ -821,21 +942,19 @@ export function createYandexApi({
   async function dynamics(input) {
     assertPhrase(input?.phrase);
     if (!PERIOD_VALUES.includes(input.period)) {
-      throw new SourceError("Wordstat API: invalid period.", {source: "wordstat", code: "INVALID_ARGUMENT"});
+      throw new SourceError("Wordstat API: invalid period.", {
+        source: "wordstat", code: "INVALID_ARGUMENT", scope: "group", reason: "INVALID_DYNAMICS_PERIOD",
+      });
     }
     for (const field of ["from_date", "to_date"]) {
-      if (typeof input[field] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input[field])) {
-        throw new SourceError(`Wordstat API: invalid ${field}; expected YYYY-MM-DD.`, {
+      if (!isCalendarDate(input[field])) {
+        throw new SourceError(`Wordstat API: invalid ${field}; expected a calendar date in YYYY-MM-DD.`, {
           source: "wordstat",
           code: "INVALID_ARGUMENT",
+          scope: "group",
+          reason: "INVALID_DYNAMICS_PERIOD",
         });
       }
-    }
-    if (input.from_date > input.to_date) {
-      throw new SourceError("Wordstat API: from_date must not be after to_date.", {
-        source: "wordstat",
-        code: "INVALID_ARGUMENT",
-      });
     }
     const data = await wordstatCall("dynamics", {
       phrase: input.phrase,
@@ -844,7 +963,7 @@ export function createYandexApi({
       toDate: toIsoDate(input.to_date),
       regions: Array.isArray(input.regions) ? input.regions : [],
       devices: Array.isArray(input.devices) ? input.devices : [],
-    });
+    }, normalizeDynamics);
     return {
       phrase: input.phrase,
       parameters: {
@@ -854,7 +973,7 @@ export function createYandexApi({
         regions: Array.isArray(input.regions) ? input.regions : [],
         devices: Array.isArray(input.devices) ? input.devices : [],
       },
-      ...normalizeDynamics(data),
+      ...data,
       data_freshness: wordstatFreshnessStatus({
         requestedToDate: input.to_date,
         window: "requested_period",
@@ -871,14 +990,14 @@ export function createYandexApi({
       phrase: input.phrase,
       region: input.region_type,
       devices: Array.isArray(input.devices) ? input.devices : [],
-    });
+    }, normalizeRegions);
     return {
       phrase: input.phrase,
       parameters: {
         region_type: input.region_type,
         devices: Array.isArray(input.devices) ? input.devices : [],
       },
-      ...normalizeRegions(data),
+      ...data,
       data_freshness: wordstatFreshnessStatus({window: "last_30_days"}),
     };
   }
@@ -886,8 +1005,7 @@ export function createYandexApi({
   async function regionsTree() {
     const current = now();
     if (regionsCache && current - regionsCacheAt < REGIONS_CACHE_TTL_MS) return regionsCache;
-    const data = await wordstatCall("getRegionsTree", {});
-    const normalized = normalizeRegionTree(data);
+    const normalized = await wordstatCall("getRegionsTree", {}, normalizeRegionTree);
     regionsCache = normalized;
     regionsCacheAt = current;
     return normalized;
@@ -928,18 +1046,18 @@ export function createYandexApi({
     return {Authorization: `Api-Key ${searchApiKeyValue()}`};
   }
 
-  async function searchPost(path, body, {paid = false} = {}) {
+  async function searchPost(path, body, normalize = data => data) {
     ensureSearchConfigured();
-    const {data} = await request("POST", `${SEARCH_API_BASE}${path}`, {
+    const response = await request("POST", `${SEARCH_API_BASE}${path}`, {
       source: "search",
       label: "Search API",
       headers: searchHeaders(),
       body,
-      paid: paid ? "search" : false,
-      retryTransient: !paid,
-      retries: paid ? 0 : MAX_RETRIES,
+      paid: "search",
+      retryTransient: false,
+      retries: 0,
     });
-    return data;
+    return normalizeResponse(normalize, response, "search");
   }
 
   async function operationGet(operationId) {
@@ -950,7 +1068,7 @@ export function createYandexApi({
         code: "INVALID_ID",
       });
     }
-    const {data} = await request(
+    return request(
       "GET",
       `${OPERATIONS_API_BASE}/operations/${encodeURIComponent(operationId)}`,
       {
@@ -961,7 +1079,6 @@ export function createYandexApi({
         retryTransient: true,
       },
     );
-    return data;
   }
 
   function buildSearchBody(input) {
@@ -1020,11 +1137,11 @@ export function createYandexApi({
     // Validate the full body (including sort_by) before the paid gate is checked or any counter moves.
     const body = buildSearchBody(input);
     budget.assertPaidAllowed("search", 1);
-    const data = await searchPost("/search", body, {paid: true});
+    const result = await searchPost("/search", body, normalizeSearchResults);
     return {
       query: input.query,
       parameters: publicParameters(body),
-      ...normalizeSearchResults(data),
+      ...result,
       usage: budget.usage(),
     };
   }
@@ -1057,41 +1174,48 @@ export function createYandexApi({
         code: "INVALID_ARGUMENT",
       });
     }
-    budget.assertPaidAllowed("search", queries.length);
+    const plan = queries.map(item => {
+      try {
+        validSearchInput(item);
+        return {query: item.query, body: buildSearchBody(item)};
+      } catch (error) {
+        return {query: item?.query ?? null, error};
+      }
+    });
+    const billable = plan.filter(item => item.body).length;
+    if (billable > 0) budget.assertPaidAllowed("search", billable);
     const studyId = typeof input.study_id === "string" ? input.study_id.slice(0, 100) : null;
     const results = [];
     let stopReason = null;
 
-    for (const item of queries) {
-      let body;
-      try {
-        validSearchInput(item);
-        body = buildSearchBody(item);
-      } catch (error) {
+    for (const {query, body, error: validationError} of plan) {
+      if (validationError) {
         results.push({
-          query: item?.query ?? null,
+          query,
           status: "ERROR",
-          error: redactSecrets(safeErrorMessage(error), secrets),
+          error: redactSecrets(safeErrorMessage(validationError), secrets),
+          failure: errorDetails(validationError, secrets),
         });
         continue;
       }
       const parameters = publicParameters(body);
       if (stopReason) {
-        results.push({query: item.query, status: "NOT_SUBMITTED", parameters, reason: stopReason});
+        results.push({query, status: "NOT_SUBMITTED", parameters, reason: stopReason, http_attempts: 0});
         continue;
       }
       try {
-        const data = await searchPost("/searchAsync", body, {paid: true});
-        const id = data?.id;
-        if (typeof id !== "string" || !/^[A-Za-z0-9._-]{1,200}$/.test(id)) {
-          throw new SourceError(
-            "Search API: no valid operation id was returned; the request may have been accepted and billed.",
-            {source: "search", code: "INVALID_ID", indeterminate: true},
-          );
-        }
+        const id = await searchPost("/searchAsync", body, data => {
+          if (typeof data.id !== "string" || !/^[A-Za-z0-9._-]{1,200}$/.test(data.id)) {
+            throw new SourceError(
+              "Search API: no valid operation id was returned; the request may have been accepted and billed.",
+              {source: "search", code: "INVALID_ID", indeterminate: true},
+            );
+          }
+          return data.id;
+        });
         const submittedAt = now();
         const entry = {
-          query: item.query,
+          query,
           parameters,
           submittedAt,
           readyAfter: new Date(submittedAt + SEARCH_DEFERRED_MIN_WAIT_MS).toISOString(),
@@ -1099,22 +1223,26 @@ export function createYandexApi({
         };
         deferredRegistry.set(id, entry);
         results.push({
-          query: item.query,
+          query,
           status: "SUBMITTED",
           request_id: id,
           parameters,
           study_id: studyId,
           submitted_at: new Date(submittedAt).toISOString(),
           ready_after: entry.readyAfter,
+          http_attempts: 1,
           note: "Result is ready no earlier than after 5 minutes and is retained for 12 hours.",
         });
       } catch (error) {
-        const indeterminate = error instanceof SourceError && error.indeterminate === true;
+        const failure = errorDetails(error, secrets);
+        const indeterminate = failure?.indeterminate === true;
         results.push({
-          query: item.query,
-          status: indeterminate ? "UNKNOWN" : "ERROR",
+          query,
+          status: indeterminate ? "UNKNOWN" : failure?.skipped ? "NOT_SUBMITTED" : "ERROR",
           parameters,
           error: redactSecrets(safeErrorMessage(error), secrets),
+          ...(failure?.skipped ? {reason: failure.reason, http_attempts: 0} : {}),
+          failure,
           may_have_been_submitted: indeterminate,
         });
         if (indeterminate) {
@@ -1169,11 +1297,13 @@ export function createYandexApi({
         continue;
       }
       if (stopReason) {
-        results.push({request_id: id, status: "NOT_CHECKED", ...base, reason: stopReason});
+        results.push({request_id: id, status: "NOT_CHECKED", ...base, reason: stopReason, http_attempts: 0});
         continue;
       }
+      let response;
       try {
-        const op = await operationGet(id);
+        response = await operationGet(id);
+        const {data: op, httpAttempts} = response;
         if (op.done !== undefined && typeof op.done !== "boolean") {
           throw new SourceError("Search API operations: done must be a boolean.", {
             source: "search",
@@ -1196,6 +1326,9 @@ export function createYandexApi({
             status: "ERROR",
             ...base,
             error: message,
+            http_attempts: httpAttempts,
+            http_status: response.status,
+            provider_code: extractProviderCode(op),
             checked_at: new Date(now()).toISOString(),
           });
         } else if (op.done === true) {
@@ -1204,6 +1337,7 @@ export function createYandexApi({
             status: "DONE",
             ...base,
             ...normalizeSearchResults(op),
+            http_attempts: httpAttempts,
             checked_at: new Date(now()).toISOString(),
           });
         } else {
@@ -1211,16 +1345,22 @@ export function createYandexApi({
             request_id: id,
             status: "PENDING",
             ...base,
+            http_attempts: httpAttempts,
             note: "Not ready yet: minimum processing time is 5 minutes, result retention is 12 hours.",
             checked_at: new Date(now()).toISOString(),
           });
         }
       } catch (error) {
+        if (response && error instanceof SourceError) {
+          error.status = response.status;
+          error.httpAttempts = response.httpAttempts;
+        }
         results.push({
           request_id: id,
           status: "ERROR",
           ...base,
           error: redactSecrets(safeErrorMessage(error), secrets),
+          failure: errorDetails(error, secrets),
           checked_at: new Date(now()).toISOString(),
         });
         if (
@@ -1285,6 +1425,7 @@ export function createYandexApi({
       wordstat_configured: Boolean(API_KEY && FOLDER_ID),
       search_configured: Boolean(searchApiKeyValue() && searchFolderIdValue()),
       wordstat_data_freshness: wordstatFreshnessStatus(),
+      wordstat_blocked_periods: [...blockedPeriods.values()],
     };
   }
 

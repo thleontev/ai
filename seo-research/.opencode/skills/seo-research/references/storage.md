@@ -85,6 +85,9 @@ node storage/cli.mjs import --site-id <slug> --run-id <run-id> \
 Для `webmaster_error` обязательны `--host-id`, `--method`, `--http-status`, `--error-code`.
 Сообщение ошибки и тело ответа не сохраняются. 429/401/403 → `BLOCKED`,
 `HOST_NOT_LOADED` → `ERROR` и `BASELINE_PENDING`.
+Для общего отказа Wordstat с HTTP-статусом сохрани одну запись ошибки и
+ссылку на обезличенное evidence с областью и причиной отказа. Строки с
+`GROUP_BLOCKED` и локальные отказы записывай в журнал запуска с 0 попыток.
 
 ### `call_id` и ревизии
 
