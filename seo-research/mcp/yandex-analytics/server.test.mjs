@@ -40,6 +40,25 @@ async function withServer(fn) {
   }
 }
 
+test("Wordstat local period rejection is structured and consumes no attempt over stdio", async () => {
+  await withServer(async client => {
+    const result = await client.callTool({name: "dynamics", arguments: {
+      phrase: "synthetic phrase", period: "PERIOD_DAILY", from_date: "2026-02-31", to_date: "2026-03-01",
+    }});
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /calendar date/);
+    assert.deepEqual(result.structuredContent, JSON.parse(result.content[1].text));
+    assert.equal(result.structuredContent.scope, "group");
+    assert.equal(result.structuredContent.reason, "INVALID_DYNAMICS_PERIOD");
+    assert.equal(result.structuredContent.http_attempts, 0);
+    const status = await client.callTool({name: "budget_status", arguments: {}});
+    const budget = JSON.parse(status.content[0].text);
+    assert.equal(budget.sources.wordstat.http_attempts_used, 0);
+    assert.equal(budget.paid_requests.wordstat.used, 0);
+    assert.deepEqual(budget.wordstat_blocked_periods, []);
+  });
+});
+
 test("Search tools publish the optional sort_by enum and reject unsafe values before network", async () => {
   await withServer(async client => {
     const {tools} = await client.listTools();

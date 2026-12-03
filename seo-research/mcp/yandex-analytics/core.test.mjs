@@ -17,6 +17,7 @@ import {
   parseSearchXml,
 } from "./core.mjs";
 import {createBudget} from "./budget.mjs";
+import {errorDetails} from "./errors.mjs";
 
 const BASE_FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 const FIXTURES = path.join(BASE_FIXTURES, "search");
@@ -61,6 +62,150 @@ function textResponse(text, status = 200) {
 function wordstatInput(overrides = {}) {
   return {phrase: "test phrase", num_phrases: 5, regions: [], devices: [], ...overrides};
 }
+
+const daily = {period: "PERIOD_DAILY", from_date: "2026-01-01", to_date: "2026-01-05"};
+const dailyNow = () => Date.parse("2026-03-01T00:00:00Z");
+const periodRejected = () => jsonResponse({
+  code: 3,
+  message: "rpc error: code = InvalidArgument desc = The from field value is older than 60 days",
+}, 400);
+
+test("13 Wordstat rows with the same rejected period spend one attempt and keep independent results", async () => {
+  const sent = [];
+  const api = makeApi({
+    now: dailyNow,
+    env: {WORDSTAT_MAX_PAID_REQUESTS: "15"},
+    fetchImpl: async (url, options) => {
+      const {phrase, fromDate} = JSON.parse(options.body);
+      sent.push(phrase);
+      if (fromDate === "2026-01-01T00:00:00Z") return periodRejected();
+      return jsonResponse({results: [{date: "2026-01-05T00:00:00Z", count: "0", share: 0}]});
+    },
+  });
+  const journal = [];
+  const results = [];
+  const plan = [
+    {...daily, from_date: "2026-01-02"},
+    ...Array(13).fill(daily), {...daily, from_date: "2026-01-05"},
+  ];
+  for (const [index, dates] of plan.entries()) {
+    const input = {...dates, phrase: "synthetic phrase " + index};
+    try {
+      results.push(await api.dynamics(input));
+    } catch (error) {
+      journal.push(errorDetails(error));
+    }
+  }
+  assert.deepEqual(sent, ["synthetic phrase 0", "synthetic phrase 1", "synthetic phrase 14"]);
+  assert.deepEqual(results.map(result => result.dynamics[0].count), [0, 0]);
+  const first = journal[0];
+  assert.equal(first.code, "HTTP_ERROR");
+  assert.equal(first.http_status, 400);
+  assert.equal(first.provider_code, 3);
+  assert.equal(first.scope, "group");
+  assert.equal(first.reason, "WORDSTAT_PERIOD_UNAVAILABLE");
+  assert.deepEqual(first.group, {method: "dynamics", ...daily});
+  assert.equal(first.http_attempts, 1);
+  assert.equal(journal.slice(1).length, 12);
+  for (const skipped of journal.slice(1)) {
+    assert.equal(skipped.code, "GROUP_BLOCKED");
+    assert.equal(skipped.skipped, true);
+    assert.equal(skipped.http_attempts, 0);
+    assert.equal(skipped.http_status, null);
+    assert.deepEqual(skipped.group, first.group);
+  }
+  const status = api.budgetStatus();
+  assert.equal(status.paid_requests.wordstat.remaining, 12);
+  assert.equal(status.sources.wordstat.http_attempts_used, 3);
+  assert.equal(status.sources.wordstat.blocked, false);
+  assert.deepEqual(status.wordstat_blocked_periods, [first]);
+});
+
+test("same-period requests queued concurrently, including equivalent raw requests, share the rejection", async () => {
+  let calls = 0;
+  const api = makeApi({
+    now: dailyNow,
+    env: {WORDSTAT_ALLOW_RAW_REQUEST: "true"},
+    fetchImpl: async () => {
+      calls++;
+      return periodRejected();
+    },
+  });
+  const results = await Promise.allSettled([
+    api.dynamics({...daily, phrase: "control"}),
+    api.rawRequest({path: "dynamics", body: {
+      phrase: "raw", period: daily.period,
+      fromDate: "2026-01-01T03:00:00+03:00", toDate: "2026-01-05T00:00:00.000Z",
+    }}),
+    ...Array.from({length: 11}, (_, index) => api.dynamics({...daily, phrase: "phrase " + index})),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(results[0].reason.code, "HTTP_ERROR");
+  assert.ok(results.slice(1).every(row => row.status === "rejected" && row.reason.code === "GROUP_BLOCKED"));
+  assert.equal(api.budgetStatus().paid_requests.wordstat.used, 1);
+});
+
+test("invalid calendar, aggregation boundaries and clearly expired daily periods cost zero attempts", async () => {
+  let calls = 0;
+  const api = makeApi({now: dailyNow, fetchImpl: async () => { calls++; }});
+  for (const overrides of [
+    {from_date: "2026-02-31", to_date: "2026-03-01"},
+    {from_date: "2026-01-06"},
+    {from_date: "2025-12-30"},
+    {period: "PERIOD_MONTHLY"},
+    {period: "PERIOD_WEEKLY"},
+    {period: "PERIOD_INVALID"},
+  ]) {
+    await assert.rejects(api.dynamics({...daily, ...overrides, phrase: "test"}), {
+      code: "INVALID_ARGUMENT", scope: "group", httpAttempts: 0,
+    });
+  }
+  assert.equal(calls, 0);
+  assert.equal(api.budgetStatus().paid_requests.wordstat.used, 0);
+  assert.equal(api.budgetStatus().sources.wordstat.http_attempts_used, 0);
+});
+
+test("phrase failures and unconfirmed Wordstat responses leave the group open", async () => {
+  const api = makeApi({
+    now: dailyNow,
+    fetchImpl: async (url, options) => {
+      const {phrase} = JSON.parse(options.body);
+      if (phrase === "bad") return jsonResponse({code: 3, message: "Invalid phrase"}, 400);
+      if (phrase === "unknown") return jsonResponse({});
+      return jsonResponse({results: []});
+    },
+  });
+  await assert.rejects(api.dynamics({...daily, phrase: "bad"}), {code: "HTTP_ERROR", scope: "request"});
+  await assert.rejects(api.dynamics({...daily, phrase: "unknown"}), {
+    code: "INVALID_RESPONSE", scope: "request", status: 200, httpAttempts: 1,
+  });
+  const valid = await Promise.all(["first", "second", "third"].map(phrase => api.dynamics({...daily, phrase})));
+  assert.deepEqual(valid.map(result => result.phrase), ["first", "second", "third"]);
+  assert.ok(valid.every(result => result.dynamics.length === 0));
+  assert.equal(api.budgetStatus().sources.wordstat.http_attempts_used, 5);
+  assert.deepEqual(api.budgetStatus().wordstat_blocked_periods, []);
+});
+
+test("parallel independent Wordstat groups cannot exceed the paid limit", async () => {
+  let calls = 0;
+  const api = makeApi({
+    now: dailyNow,
+    env: {WORDSTAT_MAX_PAID_REQUESTS: "2"},
+    fetchImpl: async () => {
+      calls++;
+      return jsonResponse({results: []});
+    },
+  });
+  const results = await Promise.allSettled(["01", "02", "03", "04", "05"].map((day, index) =>
+    api.dynamics({...daily, phrase: "test " + index, from_date: "2026-01-" + day})));
+  assert.equal(results.filter(row => row.status === "fulfilled").length, 2);
+  for (const row of results.filter(row => row.status === "rejected")) {
+    assert.equal(row.reason.code, "BUDGET_EXHAUSTED");
+    assert.equal(row.reason.httpAttempts, 0);
+  }
+  assert.equal(calls, 2);
+  assert.equal(api.budgetStatus().paid_requests.wordstat.remaining, 0);
+});
 
 test("integer and decimal parsing keeps missing distinct from a real zero", () => {
   assert.equal(parseIntegerLike(0, "count"), 0);
@@ -217,9 +362,11 @@ test("401, 403 and 429 stop the source without retries", async () => {
         return textResponse("test-wordstat-key", status);
       },
     });
-    await assert.rejects(api.topRequests(wordstatInput()), new RegExp(`HTTP ${status}`));
+    await assert.rejects(api.topRequests(wordstatInput()), {
+      status, scope: "source", httpAttempts: 1, code: status === 429 ? "RATE_LIMIT" : "AUTH",
+    });
     assert.equal(calls, 1);
-    await assert.rejects(api.topRequests(wordstatInput()), /paused/);
+    await assert.rejects(api.topRequests(wordstatInput()), {code: "SOURCE_PAUSED", httpAttempts: 0, skipped: true});
     assert.equal(calls, 1);
   }
 });
@@ -236,6 +383,7 @@ test("temporary 5xx retries are bounded and counted for the free regions tree", 
   await assert.rejects(api.regionsTree(), error => {
     assert.match(error.message, /HTTP 500/);
     assert.equal(error.message.includes("test-wordstat-key"), false);
+    assert.equal(error.httpAttempts, 3);
     return true;
   });
   assert.equal(calls, 3);
@@ -268,7 +416,7 @@ test("local HTTP attempt limit stops retries before the next network call", asyn
       return jsonResponse({error: {message: "boom"}}, 500);
     },
   });
-  await assert.rejects(api.regionsTree(), /attempt limit exhausted/);
+  await assert.rejects(api.regionsTree(), {code: "BUDGET_EXHAUSTED", httpAttempts: 1, skipped: false});
   assert.equal(calls, 1);
 });
 
@@ -502,6 +650,18 @@ test("paid batch limit is checked before any network call", async () => {
   assert.equal(calls, 0);
 });
 
+test("Search deferred preflight excludes locally invalid phrases from the paid plan", async () => {
+  const api = makeApi({
+    env: {SEARCH_API_MAX_PAID_REQUESTS: "1"},
+    fetchImpl: async () => jsonResponse({id: "op"}),
+  });
+  const result = await api.searchDeferredSubmit({queries: [{query: " "}, {query: "valid phrase"}]});
+  assert.deepEqual(result.results.map(item => item.status), ["ERROR", "SUBMITTED"]);
+  assert.equal(result.results[0].failure.http_attempts, 0);
+  assert.equal(result.results[1].http_attempts, 1);
+  assert.equal(result.usage.paid_requests.search.used, 1);
+});
+
 test("Search XML fixture is parsed without markup leakage", () => {
   const result = normalizeSearchResults(xmlResponse(fixture("results.xml")));
   assert.equal(result.found, "found 2 results");
@@ -561,6 +721,9 @@ test("deferred batch preserves submitted ids and reports every element on partia
   assert.equal(submitted.results[0].study_id, "study-test");
   assert.equal(submitted.results[0].parameters.query.queryText, "ok");
   assert.equal(submitted.results[1].may_have_been_submitted, true);
+  assert.equal(submitted.results[1].failure.http_attempts, 1);
+  assert.equal(submitted.results[1].failure.retryable, false);
+  assert.equal(submitted.results[2].http_attempts, 0);
   assert.equal(JSON.stringify(submitted).includes("test-search-key"), false);
   assert.deepEqual(submitted.counts, {
     requested: 3,

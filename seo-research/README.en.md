@@ -1,4 +1,4 @@
-# SEO Research v0.1.0 Public Preview
+# SEO Research v0.1.1 Public Preview
 
 SEO Research is a local OpenCode workspace for evidence-based SEO in markets
 where Yandex is relevant. Use it to assess search demand and results, link
@@ -14,7 +14,7 @@ recommendations to evidence, and compare measurements after a site change.
   covers geographic differences where they matter to the business.
 - The [Yandex Analytics MCP](mcp/yandex-analytics/README.md) runs locally over
   stdio. It exposes Wordstat, Yandex Search API v2 and read operations for one
-  configured Webmaster host per process. Component version is **1.2.0**.
+  configured Webmaster host per process. Component version is **1.2.1**.
 - The [SQLite CLI](storage/README.md) stores per-site observations, decisions
   and publications. Import normalized evidence explicitly. Site changes are
   performed outside the workspace by the site's operator.
@@ -51,6 +51,12 @@ with the process. Maintain a manual cumulative request and cost log across
 restarts. An error can still be billable, and local cost estimates and
 request ceilings cannot cap the provider's bill. Use provider billing as the
 source of truth. [Current Yandex pricing](https://aistudio.yandex.ru/en/docs/search-api/pricing)
+
+Validate shared parameters before a batch. If a probe is needed, use its
+result in the study. A confirmed Wordstat daily-window rejection blocks
+further calls with the same dates and aggregation for the MCP process.
+Independent groups can proceed within their approved limits.
+[Batch guide (Russian)](docs/USER_GUIDE.md#пакет-запросов).
 
 ## Known limitations
 
